@@ -206,10 +206,10 @@ def generate_smart_insights(
     thresholds = CONFIG["matchingThresholds"]
     skill_map = CONFIG.get("skillValueMap", {})
 
-    high_skills = [s for s in found_skills if s.lower() in skill_map.get("HIGH", [])]
-    medium_skills = [
-        s for s in found_skills if s.lower() in skill_map.get("MEDIUM", [])
-    ]
+    high_set = set(s.lower().strip() for s in skill_map.get("HIGH", []))
+    medium_set = set(s.lower().strip() for s in skill_map.get("MEDIUM", []))
+    high_skills = [s for s in found_skills if s.lower().strip() in high_set]
+    medium_skills = [s for s in found_skills if s.lower().strip() in medium_set]
 
     if ats_score >= thresholds["excellent"]:
         level = "Excellent"
