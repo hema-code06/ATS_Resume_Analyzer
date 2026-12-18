@@ -105,15 +105,6 @@ Role matching runs against the *full* set of detected skills, including soft ski
 
 All weights, thresholds and role data live in `backend/skills_data.json`.
 
-### 🗂️ Editing the skills data
-
-`backend/skills_data.json` holds the roles, skill tiers, alternative spellings (`skillVariations`), skill clusters and weights, so you can extend them without changing code. Rules the code and tests rely on:
-
-- A skill is known when it appears in a role's skill lists or in a tier (`skillValueMap`). Each skill should be in **one** tier only, and a role should not repeat a skill (both are checked by tests).
-- An entry in `skillVariations` is used only for a skill that is known. An entry for a skill that is in no role and no tier does nothing.
-- Avoid spellings that are everyday words or headings (for example "CV" for Computer Vision matched almost every resume and was removed). Skills named "Go", "C", "R" or "Word" can still match ordinary text.
-- `id` is optional; the code identifies roles by `title`.
-
 ## ☑️ ATS formatting check
 
 Separate from skill scoring, this checks structural traits that commonly break real ATS parsers:
