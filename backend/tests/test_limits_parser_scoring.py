@@ -187,3 +187,41 @@ def test_ats_points_follow_the_documented_tiers():
 
 def test_precompiled_patterns_cover_every_known_spelling():
     assert len(an.SKILL_PATTERNS) == len(an.SKILL_MAP)
+
+
+def test_variations_apply_to_skills_that_are_only_in_the_value_map():
+    # JWT is in a skill tier but in no role: its extra spellings must still be recognized
+    assert "jwt" in an.detect_all_skills("secured the api with json web token authentication")
+
+
+def test_variation_entries_for_unknown_skills_are_ignored():
+    # a variation entry for a skill that is in no role and no tier must not create a new skill
+    data = json.loads((Path(an.__file__).parent / "skills_data.json").read_text(encoding="utf-8"))
+    known_before = {s.lower().strip() for r in data["jobRoles"] for s in r["requiredSkills"] + r["preferredSkills"]}
+    known_before |= {s.lower().strip() for tier in data["skillValueMap"].values() for s in tier}
+    for key in data["skillVariations"]:
+        if key.lower().strip() not in known_before:
+            assert key.lower().strip() not in an.SKILL_MAP.values()
+
+
+def test_skill_in_two_clusters_gets_related_credit_from_both():
+    # PostgreSQL sits in two clusters; MongoDB is only in the first one
+    assert an.has_related_skill("postgresql", {"mongodb"})
+    assert an.has_related_skill("postgresql", {"oracle database"})
+    assert an.related_found_skill("postgresql", {"mongodb"}) == "mongodb"
+    assert not an.has_related_skill("postgresql", {"photoshop"})
+
+
+def test_every_role_has_required_skills_and_no_repeated_skill():
+    data = json.loads((Path(an.__file__).parent / "skills_data.json").read_text(encoding="utf-8"))
+    titles = [r["title"] for r in data["jobRoles"]]
+    assert len(titles) == len(set(titles))
+    for role in data["jobRoles"]:
+        skills = [s.lower() for s in role["requiredSkills"] + role["preferredSkills"]]
+        assert role["requiredSkills"] and len(skills) == len(set(skills)), role["title"]
+
+
+def test_the_word_cv_is_not_mistaken_for_computer_vision():
+    # "CV" is the heading of most resumes; it must not earn a High-value Computer Vision skill
+    assert "computer vision" not in an.detect_all_skills("CV attached. Curriculum vitae of Jane Doe")
+    assert "computer vision" in an.detect_all_skills("built a computer vision pipeline with opencv")

@@ -2,9 +2,9 @@
 
 **🌐 Live application:** [ats-resume-analyzer-neon.vercel.app](https://ats-resume-analyzer-neon.vercel.app)
 
-**Upload a resume and get an instant ATS score, your top 3 matching job roles out of 40, and a clear skill gap. Then go further with AI: compare every line of a job description against your resume with embeddings, ask a resume-grounded coach, and rewrite weak bullets without inventing facts.**
+**Upload a resume and get an instant ATS score, your top 3 matching job roles out of 59, and a clear skill gap. Then go further with AI: compare every line of a job description against your resume with embeddings, ask a resume-grounded coach, and rewrite weak bullets without inventing facts.**
 
-* **ATS score and role matching:** a 0–100 score, the top 3 roles from 40 built-in roles in 19 categories, and a per-role skill gap report.
+* **ATS score and role matching:** a 0–100 score, the top 3 roles from 59 built-in roles in 19 categories, and a per-role skill gap report.
 * **Semantic job description match:** each requirement is matched to the closest passage in your resume (cited, with a similarity score and a strong / partial / missing status), next to the original rule-based skill score.
 * **Resume coach and bullet rewriter:** answers only from your resume and the job description, and rewrites that never add numbers or facts you did not write.
 * **Safe by design:** resumes and job descriptions are treated as untrusted input (prompt-injection guardrails), the answering engine is always labeled, and nothing is stored.
@@ -26,7 +26,7 @@
 
 ### 🎯 Role matching
 
-- Top 3 role matches, ranked across 40 roles in 19 categories.
+- Top 3 role matches, ranked across 59 roles in 19 categories.
 - Required skills and preferred skills are scored independently and shown as two separate percentages per role.
 - **Skill gap report** per role: the skills you already have, the required skills you are missing and the preferred skills you are missing. Long lists collapse behind a "+N more" button.
 
@@ -49,9 +49,9 @@
 
 - Rewrites one resume bullet with a stronger action verb and clearer wording.
 - It never invents numbers, tools or names. Where a number would help, it inserts the placeholder `[add real number]`, shown highlighted, for you to replace with a true figure or delete.
-- The result is machine-checked before you see it (see [Bullet rewriter checks](#️-bullet-rewriter-checks)).
+- The result is machine-checked before you see it (see "Bullet rewriter checks" below).
 
-### 🩺 ATS formatting check
+### ☑️ ATS formatting check
 
 - Page count and word count.
 - Embedded images and tables, both of which can make ATS parsers drop or scramble content.
@@ -73,7 +73,7 @@
 
 - No accounts, no database and no resume storage on the server.
 - The extracted resume text is sent back to your browser and kept in page memory only, so the AI features can send it with each request.
-- When an AI feature runs, the text it needs is sent to the AI provider (Google Gemini or Groq). See [Known limitations](#️-known-limitations).
+- When an AI feature runs, the text it needs is sent to the AI provider (Google Gemini or Groq). See "Known limitations" at the end of this file.
 
 ## 📊 How the ATS score works
 
@@ -99,13 +99,22 @@ The final score is the total points earned, normalized against the maximum possi
 Role matching runs against the *full* set of detected skills, including soft skills, because some roles (Product Manager, Sales Manager) genuinely list skills like "Communication" as required.
 
 - **Weighted skills:** inside role matching, skills are weighted by tier (High 3, Medium 2, Low 1).
-- **Partial credit:** a missing skill earns half credit when you already have a closely related skill from the same skill cluster (for example, you know React and the role asks for Vue.js). It is still listed as missing.
+- **Partial credit:** a missing skill earns half credit when you already have a closely related skill from the same skill cluster (for example, you know React and the role asks for Vue.js). A skill can belong to several clusters (PostgreSQL is in two), and any of them can give the credit. It is still listed as missing.
 - **Fairness curve:** raw match rates pass through a gentle curve (exponent 0.75) so that a partial match is not punished too harshly.
 - **Ranking:** roles are ranked by 60% required-skill match and 40% preferred-skill match.
 
 All weights, thresholds and role data live in `backend/skills_data.json`.
 
-## 🩺 ATS formatting check
+### 🗂️ Editing the skills data
+
+`backend/skills_data.json` holds the roles, skill tiers, alternative spellings (`skillVariations`), skill clusters and weights, so you can extend them without changing code. Rules the code and tests rely on:
+
+- A skill is known when it appears in a role's skill lists or in a tier (`skillValueMap`). Each skill should be in **one** tier only, and a role should not repeat a skill (both are checked by tests).
+- An entry in `skillVariations` is used only for a skill that is known. An entry for a skill that is in no role and no tier does nothing.
+- Avoid spellings that are everyday words or headings (for example "CV" for Computer Vision matched almost every resume and was removed). Skills named "Go", "C", "R" or "Word" can still match ordinary text.
+- `id` is optional; the code identifies roles by `title`.
+
+## ☑️ ATS formatting check
 
 Separate from skill scoring, this checks structural traits that commonly break real ATS parsers:
 
@@ -245,21 +254,23 @@ A rewrite is rejected (and retried, then replaced by the next provider or the ru
 
 ## 🔧 Local setup
 
-Requirements: Python 3.10 or newer, Node.js 20.19 or newer (required by Vite 8), and the [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) program installed on your machine (needed only for JPG and PNG resumes).
+Requirements: Python 3.10 or newer, Node.js 20.19 or newer (required by Vite 8), and the [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) program installed on your machine and available on your `PATH` (needed only for JPG and PNG resumes).
 
 ### 1. Backend
 
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate      macOS / Linux: source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env        # then edit .env (Windows: copy .env.example .env)
-uvicorn main:app --reload
+.venv\Scripts\activate        # Windows (macOS / Linux: source .venv/bin/activate)
+python -m pip install -r requirements.txt
+copy .env.example .env        # Windows (macOS / Linux: cp .env.example .env). Then edit .env
+python -m uvicorn main:app --reload
 # Runs at http://localhost:8000
 ```
 
-The app works without any AI key (everything falls back to the rule-based engine). To turn the AI features on, put free-tier keys in `backend/.env`:
+Always start tools as `python -m <tool>` (`python -m pip`, `python -m uvicorn`, `python -m pytest`). On Windows computers where a security policy (for example Device Guard) blocks `pip.exe` or `uvicorn.exe`, the plain `pip ...` and `uvicorn ...` commands fail, while `python -m ...` only starts `python.exe` and works.
+
+The app works without any AI key (everything falls back to the rule-based engine). To turn the AI features on, create free keys in Google AI Studio (Gemini) and the Groq console, and put them in `backend/.env`:
 
 ```env
 GEMINI_API_KEY=your_gemini_key
@@ -271,7 +282,7 @@ GROQ_API_KEY=your_groq_key
 ```bash
 cd frontend
 npm install
-cp .env.example .env.local   # Windows: copy .env.example .env.local
+copy .env.example .env.local  # Windows (macOS / Linux: cp .env.example .env.local)
 npm run dev
 # Runs at http://localhost:5173
 ```
@@ -328,8 +339,8 @@ Open your backend URL in a browser (the `/` page). It must show `"llm": {"gemini
 
 ```bash
 cd backend
-pip install -r requirements-dev.txt
-python -m pytest              # 100+ tests, AI providers fully mocked, no network or keys needed
+python -m pip install -r requirements-dev.txt
+python -m pytest              # 125 tests, AI providers fully mocked, no network or keys needed
 python eval/run_eval.py       # 10 resume / job description pairs
 python eval/run_eval.py --live   # same, using real Gemini embeddings when GEMINI_API_KEY is set
 ```
@@ -349,12 +360,12 @@ python eval/run_eval.py --live   # same, using real Gemini embeddings when GEMIN
 
 ## ⏳ Known limitations
 
-- **Not tested against the live AI services during development.** The AI provider calls follow the current Google and Groq documentation and are tested with mocked responses only. Run the manual checklist after your first deploy; if a model name has changed, set the environment variable instead of editing code.
+- **Automated tests use mocked AI responses.** The Gemini path was confirmed manually with a real key (answers labeled "Gemini"). Groq is only used when Gemini fails, so it has been exercised by the mocked tests only. If a model name changes, set the environment variable instead of editing code.
 - **Semantic thresholds are heuristic.** 0.72 and 0.55 are starting points that have not been calibrated on real resumes. Tune them with `SEMANTIC_STRONG` and `SEMANTIC_PARTIAL`.
 - **Guardrails reduce risk, they do not remove it.** The scanner is pattern-based, so paraphrased, translated or cleverly obfuscated injections can pass. The canary and prompt-overlap checks only catch verbatim leaks. The hidden-text check can flag legitimate white text on a dark banner.
 - **Third-party processing.** When an AI feature runs, the text it needs goes to Google or Groq. Read their data terms (free tiers can differ from paid tiers) before using real personal data.
 - **No rate limiting or login.** Anyone who can reach the backend can use your free-tier AI quota.
-- Skill detection is keyword-based, so a skill that is not in the skills data is not detected. Requirement extraction from job descriptions is heuristic, so unusually formatted postings may yield odd requirement lines.
+- Skill detection is keyword-based, so a skill that is not in the skills data is not detected, and a skill whose name is also an everyday word (such as "Go") can match ordinary text. Requirement extraction from job descriptions is heuristic, so unusually formatted postings may yield odd requirement lines.
 - DOCX text is read from paragraphs, so text that sits only inside tables is not read.
 - The coach answers one question at a time and cannot answer anything that is not in the resume or the job description (by design).
 - Embedding token counts appear only if the provider returns usage data.

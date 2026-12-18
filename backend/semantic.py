@@ -17,10 +17,9 @@ import numpy as np
 import config
 import llm
 from ai_analyzer import (
-    CLUSTER_LOOKUP,
-    CONFIG,
     analyze_against_job_description,
     detect_all_skills,
+    has_related_skill,
 )
 
 _BULLETS = " \t\u2022\u00b7\u25aa\u25cf\u25e6\u2023-\u2013*"
@@ -195,10 +194,7 @@ def rule_based_requirements(chunks: List[Dict], resume_text: str, jd_text: str) 
         if key in matched:
             status = "strong"
         else:
-            cid = CLUSTER_LOOKUP.get(key)
-            related = cid is not None and any(
-                s.lower().strip() in resume_skills for s in CONFIG["skillClusters"][cid]
-            )
+            related = has_related_skill(key, resume_skills)
             status = "partial" if related else "missing"
         snippet = None
         for chunk, skills in chunk_skills:

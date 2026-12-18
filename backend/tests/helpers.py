@@ -76,7 +76,7 @@ class FakeNetwork:
 
 
 SAMPLE_RESUME = """Jane Doe
-jane@example.com | +91 98765 00000
+jane@example.com | +91 98765 43210
 
 Skills
 Python, FastAPI, React, PostgreSQL, Docker, AWS, Git
@@ -88,7 +88,7 @@ Backend Developer, Acme Corp
 - Worked on a React admin console used by the support team.
 
 Education
-M.tech, Computer Science, XYZ University
+MCA, University of Madras
 """
 
 SAMPLE_JD = """We are hiring a Backend Engineer.

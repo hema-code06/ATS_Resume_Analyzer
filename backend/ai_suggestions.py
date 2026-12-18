@@ -7,7 +7,7 @@ from typing import Dict, List
 
 import guardrails
 import llm
-from ai_analyzer import CLUSTER_LOOKUP, CONFIG, get_tier_weight
+from ai_analyzer import get_tier_weight, related_found_skill
 
 MAX_SUGGESTIONS = 5
 JD_EXCERPT_CHARS = 1500
@@ -28,13 +28,7 @@ def generate_rule_based_suggestions(
 
     suggestions = []
     for skill in ranked:
-        cluster_id = CLUSTER_LOOKUP.get(skill.lower().strip())
-        related = None
-        if cluster_id is not None:
-            for c_skill in CONFIG["skillClusters"][cluster_id]:
-                if c_skill.lower().strip() in matched_set:
-                    related = c_skill
-                    break
+        related = related_found_skill(skill, matched_set)
 
         if related:
             suggestions.append(
