@@ -1,5 +1,10 @@
-import re
+"""Regex skill engine: skill detection, ATS score, role matching and job-description matching.
+
+All data (roles, skill tiers, variations, clusters, weights) lives in skills_data.json, so
+roles and skills can be extended without touching this code. Nothing here calls an AI model.
+"""
 import json
+import re
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -9,6 +14,7 @@ with open(CONFIG_PATH, "r", encoding="utf-8") as f:
 
 
 def build_skill_map():
+    """Map every known spelling of a skill (lower-case) to its canonical lower-case name."""
     skill_map = {}
 
     for role in CONFIG["jobRoles"]:
@@ -28,6 +34,7 @@ def build_skill_map():
 
 
 def build_tier_lookup() -> Dict[str, str]:
+    """skill -> "HIGH" | "MEDIUM" | "LOW" from the skill value map."""
     lookup = {}
     for level in ["HIGH", "MEDIUM", "LOW"]:
         for skill in CONFIG.get("skillValueMap", {}).get(level, []):
@@ -36,6 +43,7 @@ def build_tier_lookup() -> Dict[str, str]:
 
 
 def build_cluster_lookup() -> Dict[str, int]:
+    """skill -> index of its skill cluster (closely related skills, e.g. React / Vue.js)."""
     lookup = {}
     for idx, cluster in enumerate(CONFIG.get("skillClusters", [])):
         for skill in cluster:
@@ -47,12 +55,27 @@ SKILL_MAP = build_skill_map()
 TIER_LOOKUP = build_tier_lookup()
 CLUSTER_LOOKUP = build_cluster_lookup()
 
+SKILL_PATTERNS = [
+    (
+        re.compile(
+            r"(?<![a-z0-9\.\-\/])" + re.escape(variant) + r"(?![a-z0-9\-\/]|\.[a-z0-9])"
+        ),
+        canonical,
+    )
+    for variant, canonical in SKILL_MAP.items()
+]
+
+# Role / job-description matching weights per tier.
 TIER_WEIGHT = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
+# ATS score points per tier; skills that are in no tier count as UNLISTED_SKILL_POINTS.
+ATS_POINTS = {"HIGH": 6, "MEDIUM": 3, "LOW": 1}
+UNLISTED_SKILL_POINTS = 2
 PARTIAL_CREDIT_RATIO = CONFIG.get("matchFairness", {}).get("partialCreditRatio", 0.5)
 CURVE_EXPONENT = CONFIG.get("matchFairness", {}).get("curveExponent", 0.75)
 
 
 def normalize_text(text: str) -> str:
+    """Lower-case and keep only letters, digits and the symbols skills use (+ # . - /)."""
     text = text.lower()
     text = re.sub(r"[^a-z0-9\s\+\#\.\-\/]", " ", text)
     text = re.sub(r"\s+", " ", text)
@@ -60,28 +83,29 @@ def normalize_text(text: str) -> str:
 
 
 def detect_all_skills(text: str) -> List[str]:
+    """Return the canonical names of all known skills found in the text (sorted).
+
+    A skill matches only as a whole word: "node.js" is found in "built with node.js." (a
+    trailing full stop is fine) but "python" is not found inside "python.org"."""
     normalized = normalize_text(text)
-    exact = set()
-
-    for variant, canonical in SKILL_MAP.items():
-        if re.search(r"(?<![a-z0-9\.\-\/])" + re.escape(variant) + r"(?![a-z0-9\.\-\/])", normalized):
-            exact.add(canonical)
-
-    return sorted(exact)
+    return sorted({canonical for pattern, canonical in SKILL_PATTERNS if pattern.search(normalized)})
 
 
 def filter_low_value_skills(skills: List[str]) -> List[str]:
+    """Drop generic soft skills (LOW tier) and one/two-letter matches before ATS scoring."""
     skill_map = CONFIG.get("skillValueMap", {})
     low = set(s.lower().strip() for s in skill_map.get("LOW", []))
     return [s for s in skills if s.lower().strip() not in low and len(s) > 2]
 
 
 def get_tier_weight(skill: str) -> int:
+    """Matching weight of a skill (unlisted skills are treated as MEDIUM)."""
     tier = TIER_LOOKUP.get(skill.lower().strip(), "MEDIUM")
     return TIER_WEIGHT[tier]
 
 
 def has_related_skill(missing_skill: str, found_skills_set: set) -> bool:
+    """True when the candidate has another skill from the same cluster as `missing_skill`."""
     cluster_id = CLUSTER_LOOKUP.get(missing_skill.lower().strip())
     if cluster_id is None:
         return False
@@ -91,6 +115,7 @@ def has_related_skill(missing_skill: str, found_skills_set: set) -> bool:
 
 
 def apply_fairness_curve(rate: float) -> float:
+    """Soften raw match rates so a partial match is not punished too harshly."""
     if rate <= 0:
         return 0.0
     curved = 100 * ((rate / 100) ** CURVE_EXPONENT)
@@ -100,6 +125,10 @@ def apply_fairness_curve(rate: float) -> float:
 def weighted_skill_match(
     skill_list: List[str], found_skills_set: set
 ) -> Tuple[float, List[str], List[str]]:
+    """Tier-weighted match rate (0-100) of a skill list against the skills a candidate has.
+
+    Returns (raw_rate, matched, missing). A missing skill still earns partial credit when
+    a related skill from the same cluster is present, but it is listed as missing."""
     if not skill_list:
         return 0.0, [], []
 
@@ -127,6 +156,7 @@ def weighted_skill_match(
 
 
 def calculate_role_match(found_skills: List[str]) -> List[Dict]:
+    """Score every role and return the top 3 (ranked 60% required / 40% preferred skills)."""
     weights = CONFIG["scoringWeights"]
     found = set(s.lower().strip() for s in found_skills)
 
@@ -174,35 +204,19 @@ def calculate_role_match(found_skills: List[str]) -> List[Dict]:
 
 
 def calculate_ats_score(found_skills: List[str]) -> int:
-    skill_map = CONFIG.get("skillValueMap", {})
-    HIGH_VALUE = set(s.lower().strip() for s in skill_map.get("HIGH", []))
-    MEDIUM_VALUE = set(s.lower().strip() for s in skill_map.get("MEDIUM", []))
-    LOW_VALUE = set(s.lower().strip() for s in skill_map.get("LOW", []))
-
+    """0-100 score: points earned (6 / 3 / 1 per High / Medium / Low skill, 2 if unlisted)
+    divided by the maximum possible for the number of skills found."""
     score = 0
-
     for skill in found_skills:
-        skill = skill.lower().strip()
+        tier = TIER_LOOKUP.get(skill.lower().strip())
+        score += ATS_POINTS[tier] if tier else UNLISTED_SKILL_POINTS
 
-        if skill in HIGH_VALUE:
-            score += 6
-        elif skill in MEDIUM_VALUE:
-            score += 3
-        elif skill in LOW_VALUE:
-            score += 1
-        else:
-            score += 2
-
-    max_score = len(found_skills) * 6 if found_skills else 1
-    normalized = min(int((score / max_score) * 100), 100)
-
-    return normalized
+    max_score = len(found_skills) * ATS_POINTS["HIGH"] if found_skills else 1
+    return min(int((score / max_score) * 100), 100)
 
 
-def generate_smart_insights(
-    ats_score: int, top_roles: List[Dict], found_skills: List[str]
-) -> Dict:
-
+def generate_smart_insights(ats_score: int, found_skills: List[str]) -> Dict:
+    """Score level (Excellent / Good / Fair / Poor) and a count of high / medium value skills."""
     thresholds = CONFIG["matchingThresholds"]
     skill_map = CONFIG.get("skillValueMap", {})
 
@@ -237,6 +251,7 @@ def generate_smart_insights(
 
 
 def analyze_against_job_description(resume_text: str, jd_text: str) -> Dict:
+    """Rule-based match of a resume against a job description (skills only, no AI)."""
     resume_skills = set(s.lower().strip() for s in detect_all_skills(resume_text))
     jd_skills = detect_all_skills(jd_text)
 
@@ -259,12 +274,13 @@ def analyze_against_job_description(resume_text: str, jd_text: str) -> Dict:
 
 
 def analyze_resume(text: str) -> Dict:
+    """Full rule-based analysis of cleaned resume text: skills, ATS score, top roles, feedback."""
     all_found_skills = detect_all_skills(text)
     scored_skills = filter_low_value_skills(all_found_skills)
 
     top_roles = calculate_role_match(all_found_skills)
     ats_score = calculate_ats_score(scored_skills)
-    feedback = generate_smart_insights(ats_score, top_roles, scored_skills)
+    feedback = generate_smart_insights(ats_score, scored_skills)
 
     return {
         "ats_score": ats_score,

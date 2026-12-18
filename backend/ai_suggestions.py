@@ -1,16 +1,23 @@
-import os
-import json
+"""Skill-gap suggestions for the job description match.
+
+Provider order: Gemini -> Groq -> rule-based. The response always says which
+one answered (`provider`) and keeps the old `source` field ("ai" when any LLM
+answered, "rule-based" otherwise, "none" when nothing is missing)."""
 from typing import Dict, List
 
-from ai_analyzer import get_tier_weight, CLUSTER_LOOKUP, CONFIG
+import guardrails
+import llm
+from ai_analyzer import CLUSTER_LOOKUP, CONFIG, get_tier_weight
 
-try:
-    from groq import Groq
-except ImportError:
-    Groq = None
-
-MODEL = "openai/gpt-oss-20b"
 MAX_SUGGESTIONS = 5
+JD_EXCERPT_CHARS = 1500
+
+TASK_RULES = f"""Task: a candidate's resume is being compared with a job description.
+You get the skills the candidate already has and the skills the job needs that the
+candidate is missing. Give up to {MAX_SUGGESTIONS} short, specific, prioritized suggestions
+about which MISSING skills to learn first and briefly why. Mention only skills from the
+missing list. Do not comment on resume formatting or wording and do not rate the candidate.
+Respond with ONLY a JSON array of strings: no other text, no markdown fences."""
 
 
 def generate_rule_based_suggestions(
@@ -42,56 +49,80 @@ def generate_rule_based_suggestions(
     return suggestions
 
 
-def generate_llm_suggestions(
-    skills_matched: List[str], skills_missing: List[str], jd_text: str
-) -> List[str]:
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key or Groq is None:
-        return None
+def _make_validator(skills_missing: List[str]):
+    missing_lower = [s.lower() for s in skills_missing]
 
-    prompt = f"""A candidate's resume is being compared against a job description.
+    def validate(data):
+        if not isinstance(data, list):
+            raise llm.InvalidOutput("invalid_output", "suggestions were not a JSON array")
+        good = []
+        for item in data:
+            if not isinstance(item, str) or not item.strip() or len(item) > 400:
+                continue
+            # grounding check: each suggestion must name at least one missing skill
+            if any(skill in item.lower() for skill in missing_lower):
+                good.append(item.strip())
+        if not good:
+            raise llm.InvalidOutput("invalid_output", "no suggestion named a missing skill")
+        return good[:MAX_SUGGESTIONS]
 
-Skills the candidate already has that match this job: {", ".join(skills_matched) or "none"}
-Skills required by this job that the candidate is missing: {", ".join(skills_missing)}
-
-Job description excerpt:
-{jd_text[:1500]}
-
-Give up to {MAX_SUGGESTIONS} short, specific, prioritized suggestions for which missing skills
-this candidate should focus on learning first, and briefly why, based only on the skills listed
-above. Do not invent skills that are not in the missing list. Do not comment on resume formatting
-or wording. Respond with ONLY a JSON array of strings, no other text, no markdown fences."""
-
-    client = Groq(api_key=api_key)
-    response = client.chat.completions.create(
-        model=MODEL,
-        max_tokens=500,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    raw_text = response.choices[0].message.content
-    cleaned = raw_text.strip().strip("`").strip()
-    if cleaned.startswith("json"):
-        cleaned = cleaned[4:].strip()
-
-    suggestions = json.loads(cleaned)
-    if not isinstance(suggestions, list):
-        raise ValueError("Response was not a JSON array")
-
-    return suggestions[:MAX_SUGGESTIONS]
+    return validate
 
 
 def generate_ai_suggestions(
     skills_matched: List[str], skills_missing: List[str], jd_text: str
 ) -> Dict:
     if not skills_missing:
-        return {"available": True, "source": "none", "suggestions": []}
+        return {
+            "available": True,
+            "source": "none",
+            "provider": "none",
+            "suggestions": [],
+            "guardrails": guardrails.empty_report(),
+        }
 
+    clean_jd, report = guardrails.sanitize_untrusted(
+        jd_text, JD_EXCERPT_CHARS, "job description"
+    )
+    nonce, canary = guardrails.new_nonce(), guardrails.new_canary()
+    system = guardrails.build_system_prompt(TASK_RULES, canary, nonce)
+    user = (
+        f"Skills the candidate already has that match this job: {', '.join(skills_matched) or 'none'}\n"
+        f"Skills this job needs that the candidate is missing: {', '.join(skills_missing)}\n\n"
+        "Job description excerpt:\n" + guardrails.wrap_untrusted("JD", clean_jd, nonce)
+    )
+
+    fallback_reason = None
     try:
-        llm_result = generate_llm_suggestions(skills_matched, skills_missing, jd_text)
-        if llm_result is not None:
-            return {"available": True, "source": "ai", "suggestions": llm_result}
-    except Exception:
-        pass
+        suggestions, meta = llm.generate_json(
+            "suggestions",
+            system,
+            user,
+            validate=_make_validator(skills_missing),
+            max_tokens=2048,
+            canary=canary,
+            input_suspicious=report["suspicious"],
+        )
+        return {
+            "available": True,
+            "source": "ai",
+            "provider": meta["provider"],
+            "model": meta["model"],
+            "meta": meta,
+            "suggestions": suggestions,
+            "guardrails": report,
+        }
+    except llm.AllProvidersFailed as e:
+        fallback_reason = e.message
+        report = guardrails.add_blocked_finding(report, e.fallbacks)
 
-    fallback = generate_rule_based_suggestions(skills_matched, skills_missing)
-    return {"available": True, "source": "rule-based", "suggestions": fallback}
+    return {
+        "available": True,
+        "source": "rule-based",
+        "provider": "rule-based",
+        "model": None,
+        "meta": None,
+        "fallback_reason": fallback_reason,
+        "suggestions": generate_rule_based_suggestions(skills_matched, skills_missing),
+        "guardrails": report,
+    }

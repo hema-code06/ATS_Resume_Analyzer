@@ -1,16 +1,35 @@
-import re
+"""Resume file reading and formatting checks.
+
+* raw_text_*        : text exactly as written (case and line breaks kept), used for
+                      citations and the AI features
+* clean_text        : lower-cased, simplified text used by the regex skill engine
+* analyze_resume_formatting : page/word counts, images, tables, skill density, contact info
+* detect_hidden_text: heuristic scan for white or tiny text (prompt-injection warning)
+"""
 import io
+import re
+
 import pdfplumber
 import pytesseract
-from PIL import Image
 from docx import Document
+from PIL import Image
+
+from guardrails import find_hidden_chars
 
 EMAIL_PATTERN = re.compile(r"[a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9-.]+")
 PHONE_PATTERN = re.compile(r"(\+?\d[\d\-\s\(\)]{8,}\d)")
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
+UNSUPPORTED_MESSAGE = "Unsupported file format. Upload PDF, DOCX, JPG, or PNG only."
+
+
+class UnreadableFile(ValueError):
+    """The uploaded file is corrupted, password-protected or not a real PDF/DOCX/image.
+    It is a ValueError on purpose: the API turns it into a clear 400 (client error)."""
+
 
 def clean_text(text: str) -> str:
+    """Lower-case, collapse whitespace and drop unusual symbols (used for skill detection)."""
     if not text:
         return ""
 
@@ -21,57 +40,120 @@ def clean_text(text: str) -> str:
     return text.strip()
 
 
-def extract_text_from_pdf(file) -> str:
+# raw text readers
+def raw_text_from_pdf(file) -> str:
     try:
         file.seek(0)
         with pdfplumber.open(file) as pdf:
-            text = " ".join(page.extract_text() or "" for page in pdf.pages)
-        return clean_text(text)
+            return "\n".join(page.extract_text() or "" for page in pdf.pages)
 
     except Exception as e:
-        raise RuntimeError(f"Error processing PDF: {e}") from e
+        raise UnreadableFile(
+            "Could not read this PDF. It may be corrupted or password-protected."
+        ) from e
 
 
-def extract_text_from_docx(file) -> str:
+def raw_text_from_docx(file) -> str:
     try:
         file.seek(0)
         doc = Document(file)
-        text = " ".join(para.text for para in doc.paragraphs if para.text)
-        return clean_text(text)
+        return "\n".join(para.text for para in doc.paragraphs if para.text)
 
     except Exception as e:
-        raise RuntimeError(f"Error processing DOCX: {e}") from e
+        raise UnreadableFile(
+            "Could not read this DOCX. It may be corrupted or password-protected."
+        ) from e
 
 
-def extract_text_from_image(file) -> str:
+def raw_text_from_image(file) -> str:
     try:
         file.seek(0)
         image = Image.open(io.BytesIO(file.read()))
-        text = pytesseract.image_to_string(image)
-        return clean_text(text)
+        return pytesseract.image_to_string(image)
+
+    except pytesseract.TesseractNotFoundError as e:
+        raise RuntimeError(
+            "Image resumes need the Tesseract OCR program, which is not installed on this "
+            "server. Please upload a PDF or DOCX instead."
+        ) from e
 
     except Exception as e:
-        raise RuntimeError(f"Error processing image: {e}") from e
+        raise UnreadableFile("Could not read this image. Try a clearer JPG or PNG.") from e
 
 
-def extract_resume_text(file, filename: str) -> str:
+def extract_resume_text_raw(file, filename: str) -> str:
+    """Text with its original case and line breaks (used for citations and AI features)."""
     if not filename:
         raise ValueError("Filename is required")
 
     filename = filename.lower()
 
     if filename.endswith(".pdf"):
-        return extract_text_from_pdf(file)
+        return raw_text_from_pdf(file)
 
     if filename.endswith(".docx"):
-        return extract_text_from_docx(file)
+        return raw_text_from_docx(file)
 
     if filename.endswith(IMAGE_EXTENSIONS):
-        return extract_text_from_image(file)
+        return raw_text_from_image(file)
 
-    raise ValueError("Unsupported file format. Upload PDF, DOCX, JPG, or PNG only.")
+    raise ValueError(UNSUPPORTED_MESSAGE)
 
 
+def extract_resume_text(file, filename: str) -> str:
+    """Cleaned (lower-case) text for the skill engine."""
+    return clean_text(extract_resume_text_raw(file, filename))
+
+
+# hidden text
+def detect_hidden_text(file, filename: str):
+    """Heuristic: white / tiny text in a PDF or DOCX. Returns an info dict or None.
+    Never raises: this is an extra warning, not a required step."""
+    filename = (filename or "").lower()
+    try:
+        if filename.endswith(".pdf"):
+            file.seek(0)
+            with pdfplumber.open(file) as pdf:
+                chars = [c for page in pdf.pages for c in page.chars]
+            return find_hidden_chars(chars)
+
+        if filename.endswith(".docx"):
+            file.seek(0)
+            return find_hidden_docx_runs(Document(file))
+    except Exception:
+        return None
+    return None
+
+
+def find_hidden_docx_runs(doc, min_chars: int = 20):
+    """Count characters in DOCX runs that are hidden, white or smaller than 2 pt.
+    Returns None below `min_chars` (a few characters are not worth a warning)."""
+    hidden_chars, sample = 0, []
+    for para in doc.paragraphs:
+        for run in para.runs:
+            text = run.text or ""
+            if not text.strip():
+                continue
+            font = run.font
+            is_hidden = bool(font.hidden)
+            try:
+                rgb = font.color.rgb if font.color is not None else None
+                if rgb is not None and str(rgb).upper() == "FFFFFF":
+                    is_hidden = True
+            except Exception:
+                pass  
+            if font.size is not None and font.size.pt < 2:
+                is_hidden = True
+            if is_hidden:
+                hidden_chars += len(text.strip())
+                if len(sample) < 80:
+                    sample.append(text.strip())
+    if hidden_chars < min_chars:
+        return None
+    return {"white_chars": hidden_chars, "tiny_chars": 0, "sample": " ".join(sample)[:80]}
+
+
+# formatting check
 def detect_contact_info(text: str) -> dict:
     return {
         "has_email": bool(EMAIL_PATTERN.search(text)),
@@ -106,7 +188,7 @@ def analyze_docx_structure(file) -> dict:
     has_images = len(doc.inline_shapes) > 0
 
     return {
-        "page_count": None,
+        "page_count": None, 
         "word_count": word_count,
         "has_images": has_images,
         "has_tables": has_tables,
@@ -114,6 +196,7 @@ def analyze_docx_structure(file) -> dict:
 
 
 def analyze_resume_formatting(file, filename: str, text: str, skill_count: int) -> dict:
+    """Structural checks that commonly break real ATS parsers, plus warnings and a verdict."""
     filename = filename.lower()
     is_image_resume = filename.endswith(IMAGE_EXTENSIONS)
 
@@ -129,10 +212,11 @@ def analyze_resume_formatting(file, filename: str, text: str, skill_count: int) 
             "has_tables": False,
         }
     else:
-        raise ValueError("Unsupported file format. Upload PDF, DOCX, JPG, or PNG only.")
+        raise ValueError(UNSUPPORTED_MESSAGE)
 
     result["contact_info"] = detect_contact_info(text)
 
+    # Skill density
     density_pct = round((skill_count / result["word_count"]) * 100, 1) if result["word_count"] else 0.0
     if density_pct >= 6:
         density_label = "Strong"

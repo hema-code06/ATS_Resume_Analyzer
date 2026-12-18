@@ -79,7 +79,9 @@
 }
 
 @keyframes up-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .up-loading-title {

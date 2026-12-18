@@ -1,5 +1,8 @@
 import { useRef, useState, useEffect } from "react";
 import JDMatchModal from "../components/JDMatchModal";
+import CoachPanel from "../components/CoachPanel";
+import BulletRewriter from "../components/BulletRewriter";
+import GuardrailWarning from "../components/GuardrailWarning";
 import Tooltip from "../components/Tooltip";
 import "./ResultsPage.css";
 
@@ -81,6 +84,7 @@ function AnimatedBar({ value, color, delay = 0 }) {
         className="rp-fill"
         style={{ width: `${width}%`, background: color }}
       />
+
     </div>
   );
 }
@@ -266,11 +270,16 @@ export default function ResultsPage({
   onAnalyzeNew,
   isLoading,
   onMatchJD,
+  onSemantic,
+  onCoach,
+  onRewrite,
 }) {
   const { analysis, filename, formatting_check } = data;
   const fileInputRef = useRef(null);
   const [isJDModalOpen, setIsJDModalOpen] = useState(false);
   const [jdHistory, setJdHistory] = useState([]);
+  const [isCoachOpen, setIsCoachOpen] = useState(false);
+  const [isRewriteOpen, setIsRewriteOpen] = useState(false);
 
   const sMeta = scoreMeta(analysis.ats_score);
 
@@ -345,6 +354,30 @@ export default function ResultsPage({
             </svg>
           </button>
         </Tooltip>
+        <Tooltip text="Resume Coach (AI)" align="right">
+          <button
+            className="rp-bar-btn rp-bar-btn--icon rp-bar-btn--ghost"
+            onClick={() => setIsCoachOpen(true)}
+            disabled={isLoading}
+            aria-label="Resume Coach"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M4 3h16a2 2 0 012 2v10a2 2 0 01-2 2H9l-5 4v-4H4a2 2 0 01-2-2V5a2 2 0 012-2z" />
+            </svg>
+          </button>
+        </Tooltip>
+        <Tooltip text="Bullet Rewriter" align="right">
+          <button
+            className="rp-bar-btn rp-bar-btn--icon rp-bar-btn--ghost"
+            onClick={() => setIsRewriteOpen(true)}
+            disabled={isLoading}
+            aria-label="Bullet Rewriter"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+            </svg>
+          </button>
+        </Tooltip>
         <Tooltip text="Upload New Resume" align="right">
           <button
             className="rp-bar-btn rp-bar-btn--icon"
@@ -364,6 +397,7 @@ export default function ResultsPage({
       </header>
 
       <div className="rp-body">
+        <GuardrailWarning report={data.guardrails} />
         <FormattingStrip formatting={formatting_check} />
 
         <div className="rp-role-grid">
@@ -377,10 +411,23 @@ export default function ResultsPage({
         isOpen={isJDModalOpen}
         onClose={() => setIsJDModalOpen(false)}
         onMatchJD={onMatchJD}
+        onSemantic={onSemantic}
         history={jdHistory}
         onAddToHistory={(item) =>
           setJdHistory((prev) => [item, ...prev].slice(0, 5))
         }
+      />
+
+      <CoachPanel
+        isOpen={isCoachOpen}
+        onClose={() => setIsCoachOpen(false)}
+        onAsk={onCoach}
+        defaultJD={jdHistory[0]?.jobDescription}
+      />
+      <BulletRewriter
+        isOpen={isRewriteOpen}
+        onClose={() => setIsRewriteOpen(false)}
+        onRewrite={onRewrite}
       />
     </div>
   );

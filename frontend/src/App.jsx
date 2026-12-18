@@ -3,8 +3,7 @@ import toast, { Toaster } from "react-hot-toast";
 import "./App.css";
 import UploadPage from "./pages/UploadPage";
 import ResultsPage from "./pages/ResultsPage";
-
-const API_URL = import.meta.env.VITE_API_URL;
+import { API_URL, MAX_UPLOAD_MB, postJSON, readError } from "./api";
 
 function App() {
   const [currentPage, setCurrentPage] = useState("upload");
@@ -31,6 +30,11 @@ function App() {
       return;
     }
 
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      toast.error(`File is too large. The limit is ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+
     setIsLoading(true);
 
     const formData = new FormData();
@@ -43,7 +47,7 @@ function App() {
       });
 
       if (!response.ok) {
-        throw new Error("Analysis failed");
+        throw new Error(await readError(response, "Analysis failed"));
       }
 
       const data = await response.json();
@@ -53,7 +57,11 @@ function App() {
       setCurrentPage("results");
     } catch (error) {
       console.error("Error:", error);
-      toast.error("Failed to analyze resume. Please try again.");
+      toast.error(
+        error instanceof TypeError
+          ? "Could not reach the server. It may be waking up - please try again in a moment."
+          : error.message || "Failed to analyze resume. Please try again."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -85,6 +93,23 @@ function App() {
     return response.json();
   };
 
+  const handleSemantic = (jobDescription) =>
+    postJSON(
+      "/semantic-match",
+      { resume_text: analysisData.resume_text, job_description: jobDescription },
+      "Could not compare the resume with this job description"
+    );
+
+  const handleCoach = (jobDescription, question) =>
+    postJSON(
+      "/coach",
+      { resume_text: analysisData.resume_text, job_description: jobDescription, question },
+      "The coach could not answer right now"
+    );
+
+  const handleRewrite = (bullet) =>
+    postJSON("/rewrite-bullet", { bullet }, "Could not rewrite this bullet");
+
   return (
     <div className="app">
       <Toaster position="top-center" />
@@ -99,6 +124,9 @@ function App() {
           onAnalyzeNew={handleAnalyzeNew}
           isLoading={isLoading}
           onMatchJD={handleMatchJD}
+          onSemantic={handleSemantic}
+          onCoach={handleCoach}
+          onRewrite={handleRewrite}
         />
       )}
     </div>
