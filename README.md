@@ -42,7 +42,7 @@
 - Ask questions such as "What should I improve for this role?" about your resume and a pasted job description.
 - Answers use only the resume text and the job description, and come back as structured JSON: an answer, citations to resume chunks (shown as quotes from your resume) and up to 5 suggestions.
 - Citations that point to text not in your resume are removed and reported. An answer without any citation is shown with a warning.
-- Questions that are not about your resume or the job get a fixed refusal sentence.
+- When an AI model answers, a question that is not about your resume or the job gets a fixed refusal sentence. In rule-based mode the coach returns a skill-gap summary instead and says clearly that it did not answer the question.
 - Stateless: every question is sent with the resume text and is answered on its own. Nothing is saved on the server.
 
 ### ✍️ Bullet rewriter (AI)
@@ -51,7 +51,7 @@
 - It never invents numbers, tools or names. Where a number would help, it inserts the placeholder `[add real number]`, shown highlighted, for you to replace with a true figure or delete.
 - The result is machine-checked before you see it (see "Bullet rewriter checks" below).
 
-### ☑️ ATS formatting check
+### ✅ ATS formatting check
 
 - Page count and word count.
 - Embedded images and tables, both of which can make ATS parsers drop or scramble content.
@@ -74,6 +74,28 @@
 - No accounts, no database and no resume storage on the server.
 - The extracted resume text is sent back to your browser and kept in page memory only, so the AI features can send it with each request.
 - When an AI feature runs, the text it needs is sent to the AI provider (Google Gemini or Groq). See "Known limitations" at the end of this file.
+
+## 📸 Screenshots
+
+**Results:** ATS score, formatting check and the top 3 matching roles with the skill gap for each.
+
+![Results page](frontend/public/results-overview.png)
+
+**Job description match, AI suggestions:** what to learn next, labeled with the engine that answered, its latency and token use.
+
+![AI suggestions](frontend/public/ai-suggestions.png)
+
+**Evidence from resume:** each requirement matched to the closest resume passage with a similarity score and a Strong / Partial / Missing status.
+
+![Evidence from resume](frontend/public/semantic-evidence.png)
+
+**Resume coach:** answers only from the resume and the job description, with the cited resume lines shown below the answer.
+
+![Resume coach](frontend/public/resume-coach.png)
+
+**Bullet rewriter:** a stronger rewrite that never adds numbers or facts you did not write.
+
+![Bullet rewriter](frontend/public/bullet-rewriter.png)
 
 ## 📊 How the ATS score works
 
@@ -105,7 +127,7 @@ Role matching runs against the *full* set of detected skills, including soft ski
 
 All weights, thresholds and role data live in `backend/skills_data.json`.
 
-## ☑️ ATS formatting check
+## ✅ ATS formatting check
 
 Separate from skill scoring, this checks structural traits that commonly break real ATS parsers:
 
@@ -185,7 +207,7 @@ FastAPI backend (Render)
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/` | Health check, plus which AI providers have a key configured (true or false only) |
+| GET | `/` | Health check, plus which AI providers have a key configured (true or false only) and the CORS origins the server loaded |
 | POST | `/upload` | Resume file in. ATS score, top 3 roles, found skills, formatting check, feedback, extracted `resume_text` and `guardrails` report out |
 | POST | `/match-jd` | Resume file and `job_description` in. Match rate, matched and missing skills, `ai_suggestions` (with `provider`) and `guardrails` out |
 | POST | `/semantic-match` | JSON `resume_text` and `job_description` in. Per-requirement evidence, coverage score, the rule-based result, provider label and `guardrails` out |
@@ -245,7 +267,7 @@ A rewrite is rejected (and retried, then replaced by the next provider or the ru
 
 ## 🔧 Local setup
 
-Requirements: Python 3.10 or newer, Node.js 20.19 or newer (required by Vite 8), and the [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) program installed on your machine and available on your `PATH` (needed only for JPG and PNG resumes).
+Requirements: Python 3.10 or newer, Node.js 20.19 or newer (required by Vite 8), and the [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) program installed on your machine (needed only for JPG and PNG resumes).
 
 ### 1. Backend
 
@@ -259,9 +281,9 @@ python -m uvicorn main:app --reload
 # Runs at http://localhost:8000
 ```
 
-Always start tools as `python -m <tool>` (`python -m pip`, `python -m uvicorn`, `python -m pytest`). On Windows computers where a security policy (for example Device Guard) blocks `pip.exe` or `uvicorn.exe`, the plain `pip ...` and `uvicorn ...` commands fail, while `python -m ...` only starts `python.exe` and works.
+Start tools as `python -m <tool>` (`python -m pip`, `python -m uvicorn`, `python -m pytest`). On Windows computers where a security policy (for example Device Guard) blocks `pip.exe` or `uvicorn.exe`, the plain `pip ...` and `uvicorn ...` commands fail, while `python -m ...` only starts `python.exe` and works.
 
-The app works without any AI key (everything falls back to the rule-based engine). To turn the AI features on, create free keys in Google AI Studio (Gemini) and the Groq console, and put them in `backend/.env`:
+The app works without any AI key (everything falls back to the rule-based engine). To turn the AI features on, put free-tier keys in `backend/.env`:
 
 ```env
 GEMINI_API_KEY=your_gemini_key
@@ -311,19 +333,19 @@ npm run dev
 - Root directory: `backend`
 - Build command: `pip install -r requirements.txt`
 - Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-- Environment variables: at least `ALLOWED_ORIGINS` (your Vercel URL, with no trailing slash) and the AI keys you want to use
+- Environment variables: `ALLOWED_ORIGINS` (your Vercel URL, without a trailing slash) and the AI keys you want to use
 - Image resumes need the Tesseract program on the server. If it is not installed, JPG and PNG uploads fail while PDF and DOCX keep working.
 - The Render free service can take up to a minute to wake up after a period of inactivity, so the first request after a pause may be slow.
 - After a deploy, the log shows one JSON line per AI call, which is the quickest way to confirm Gemini or Groq is answering.
 
 ### Checking that AI is switched on
 
-Open your backend URL in a browser (the `/` page). It must show `"llm": {"gemini": true, "groq": true}`. If it shows `false`, the running server cannot see that key: the key belongs in the Render environment variables (not in `.env.example`, and not in Vercel), and the service must have restarted after you saved it. Until a key is visible, every AI feature honestly shows **Source: Rule-based**.
+Open the backend URL in a browser. The `/` page reports which providers have a key configured, for example `"llm": {"gemini": true, "groq": true}`. Every AI feature also shows the engine that answered (Gemini, Groq or Rule-based), so the result is visible in the app as well.
 
 ### Frontend on Vercel
 
 - Root directory: `frontend`, build command `npm run build`, output folder `dist`
-- Set `VITE_API_URL` in the Vercel project's environment variables (environment files are listed in `.gitignore`, so they are not pushed to GitHub), then redeploy.
+- Set `VITE_API_URL` in the Vercel project's environment variables.
 - A Vercel preview URL is a different origin from your production URL; add it to `ALLOWED_ORIGINS` if you want to test previews against the backend.
 
 ## 🧪 Testing and evaluation
@@ -331,7 +353,7 @@ Open your backend URL in a browser (the `/` page). It must show `"llm": {"gemini
 ```bash
 cd backend
 python -m pip install -r requirements-dev.txt
-python -m pytest              # 125 tests, AI providers fully mocked, no network or keys needed
+python -m pytest              # 127 tests, AI providers fully mocked, no network or keys needed
 python eval/run_eval.py       # 10 resume / job description pairs
 python eval/run_eval.py --live   # same, using real Gemini embeddings when GEMINI_API_KEY is set
 ```
@@ -351,8 +373,8 @@ python eval/run_eval.py --live   # same, using real Gemini embeddings when GEMIN
 
 ## ⏳ Known limitations
 
-- **Automated tests use mocked AI responses.** The Gemini path was confirmed manually with a real key (answers labeled "Gemini"). Groq is only used when Gemini fails, so it has been exercised by the mocked tests only. If a model name changes, set the environment variable instead of editing code.
-- **Semantic thresholds are heuristic.** 0.72 and 0.55 are starting points that have not been calibrated on real resumes. Tune them with `SEMANTIC_STRONG` and `SEMANTIC_PARTIAL`.
+- **Automated tests use mocked AI responses.** The Gemini path was also confirmed manually with a real key (answers labeled "Gemini"). Groq is only used when Gemini fails, so it has been exercised by the mocked tests only. If a model name changes, set the environment variable instead of editing code.
+- **Semantic thresholds are heuristic.** 0.72 and 0.55 are starting points that have not been calibrated on real resumes. Tune them with `SEMANTIC_STRONG` and `SEMANTIC_PARTIAL`. In practice an unusual section heading in a job description can still show up as a requirement (common ones such as "Responsibilities" are skipped), and a short generic requirement can score Strong against a loosely related resume line, so read the evidence tab together with the coach and the skills match.
 - **Guardrails reduce risk, they do not remove it.** The scanner is pattern-based, so paraphrased, translated or cleverly obfuscated injections can pass. The canary and prompt-overlap checks only catch verbatim leaks. The hidden-text check can flag legitimate white text on a dark banner.
 - **Third-party processing.** When an AI feature runs, the text it needs goes to Google or Groq. Read their data terms (free tiers can differ from paid tiers) before using real personal data.
 - **No rate limiting or login.** Anyone who can reach the backend can use your free-tier AI quota.
