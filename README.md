@@ -2,11 +2,11 @@
 
 **🌐 Live application:** [ats-resume-analyzer-neon.vercel.app](https://ats-resume-analyzer-neon.vercel.app)
 
-**Upload a resume to receive an instant ATS compatibility score, discover your top 3 career matches from 59 job roles, and identify critical skill gaps. Enhance your job search with AI-powered resume analysis, detailed job description matching, personalized career guidance based on your experience, and professionally rewritten resume bullet points that preserve the accuracy of your original information.**
+**Upload a resume to receive an instant ATS compatibility score, discover your top 3 career matches from 59 job roles, and identify critical skill gaps. Enhance your job search with AI-powered resume analysis, detailed job description matching, personalized career guidance based on your experience, and resume bullet rewrites that never add numbers, tools or names you did not write.**
 
 * **ATS score and role matching:** a 0–100 score, the top 3 roles from 59 built-in roles in 19 categories, and a per-role skill gap report.
 * **Semantic job description match:** each requirement is matched to the closest passage in your resume (cited, with a similarity score and a strong / partial / missing status), next to the original rule-based skill score.
-* **Resume coach and bullet rewriter:** answers only from your resume and the job description, and rewrites that never add numbers or facts you did not write.
+* **Resume coach and bullet rewriter:** answers only from your resume and the job description, and rewrites that never add numbers, tools or names you did not write.
 * **Safe by design:** resumes and job descriptions are treated as untrusted input (prompt-injection guardrails), the answering engine is always labeled, and nothing is stored.
 
 ## ✨ Features
@@ -93,7 +93,7 @@
 
 ![Resume coach](frontend/public/resume-coach.png)
 
-**Bullet rewriter:** a stronger rewrite that never adds numbers or facts you did not write.
+**Bullet rewriter:** a stronger rewrite that never adds numbers, tools or names you did not write.
 
 ![Bullet rewriter](frontend/public/bullet-rewriter.png)
 
@@ -170,7 +170,8 @@ Animations (score counter, progress bars, card transitions, tooltips) are hand-b
 | Service | Purpose |
 | --- | --- |
 | Vercel | Frontend |
-| Render (free tier) | Backend API |
+| Render (free tier, Docker) | Backend API, built from `backend/Dockerfile` |
+| Docker | Packages the backend with the Tesseract OCR program |
 | pytest | Backend tests |
 | ESLint | Frontend linting |
 
@@ -180,7 +181,7 @@ Animations (score counter, progress bars, card transitions, tooltips) are hand-b
 React + Vite client (Vercel)
       |  JSON / multipart  (VITE_API_URL)
       v
-FastAPI backend (Render)
+FastAPI backend (Render, Docker)
       |-- main.py            routes, upload-size middleware, CORS allow-list
       |-- resume_parser.py   text extraction (PDF, DOCX, OCR), formatting + hidden-text checks
       |-- ai_analyzer.py     skill detection, ATS score, role matching, JD matching (regex engine)
@@ -330,11 +331,10 @@ npm run dev
 
 ### Backend on Render
 
+- Language: Docker (Render builds `backend/Dockerfile`, which installs Tesseract OCR so JPG and PNG resumes work)
 - Root directory: `backend`
-- Build command: `pip install -r requirements.txt`
-- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- Instance type: Free
 - Environment variables: `ALLOWED_ORIGINS` (your Vercel URL, without a trailing slash) and the AI keys you want to use
-- Image resumes need the Tesseract program on the server. If it is not installed, JPG and PNG uploads fail while PDF and DOCX keep working.
 - The Render free service can take up to a minute to wake up after a period of inactivity, so the first request after a pause may be slow.
 - After a deploy, the log shows one JSON line per AI call, which is the quickest way to confirm Gemini or Groq is answering.
 
@@ -383,6 +383,7 @@ python eval/run_eval.py --live   # same, using real Gemini embeddings when GEMIN
 - The coach answers one question at a time and cannot answer anything that is not in the resume or the job description (by design).
 - Embedding token counts appear only if the provider returns usage data.
 - Slow AI responses can take up to the 45 s budget before the rule-based result is shown.
+- Image resumes depend on OCR quality. A blurry or low-resolution image can read almost no text, which gives a score of 0 and an image-file warning. A sharp screenshot or PDF works best.
 
 ## 📈 Future improvements
 
