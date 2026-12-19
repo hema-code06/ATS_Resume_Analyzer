@@ -120,3 +120,8 @@ def test_run_of_short_lines_does_not_become_one_giant_chunk():
     text = "\n".join(f"Skill number {i} listed here" for i in range(60))
     chunks = sem.chunk_resume(text)
     assert len(chunks) > 3 and all(len(c["text"]) <= 420 for c in chunks)
+
+
+def test_section_headings_are_not_treated_as_requirements():
+    jd = "Job description\nRole & responsibilities\nKey responsibilities:\nStrong experience building REST APIs in Python\n"
+    assert sem.extract_requirements(jd) == ["Strong experience building REST APIs in Python"]
