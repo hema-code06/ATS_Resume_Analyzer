@@ -2,7 +2,7 @@
 
 **🌐 Live application:** [ats-resume-analyzer-neon.vercel.app](https://ats-resume-analyzer-neon.vercel.app)
 
-**Upload a resume and get an instant ATS score, your top 3 matching job roles out of 59, and a clear skill gap. Then go further with AI: compare every line of a job description against your resume with embeddings, ask a resume-grounded coach, and rewrite weak bullets without inventing facts.**
+**Upload a resume to receive an instant ATS compatibility score, discover your top 3 career matches from 59 job roles, and identify critical skill gaps. Enhance your job search with AI-powered resume analysis, detailed job description matching, personalized career guidance based on your experience, and professionally rewritten resume bullet points that preserve the accuracy of your original information.**
 
 * **ATS score and role matching:** a 0–100 score, the top 3 roles from 59 built-in roles in 19 categories, and a per-role skill gap report.
 * **Semantic job description match:** each requirement is matched to the closest passage in your resume (cited, with a similarity score and a strong / partial / missing status), next to the original rule-based skill score.
@@ -171,7 +171,7 @@ Animations (score counter, progress bars, card transitions, tooltips) are hand-b
 | --- | --- |
 | Vercel | Frontend |
 | Render (free tier) | Backend API |
-| pytest | Backend tests (AI providers mocked, no network) |
+| pytest | Backend tests |
 | ESLint | Frontend linting |
 
 ## 🧭 Architecture
