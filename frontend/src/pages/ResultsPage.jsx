@@ -126,7 +126,7 @@ function FormattingStrip({ formatting }) {
         </span>
 
         <span className="rp-fmt-chip">
-          {formatting.page_count ?? "-"} pages
+           {formatting.page_count ?? "-"} {formatting.page_count === 1 ? "page" : "pages"}
         </span>
         <span className="rp-fmt-chip">{formatting.word_count} words</span>
         <span className="rp-fmt-chip">
