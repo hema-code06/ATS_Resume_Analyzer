@@ -92,7 +92,13 @@ _INTRO_LINE = re.compile(
     r"join (us|our)|who we are|our (mission|company|team)|equal opportunity|apply (now|today))",
     re.I,
 )
-
+# Section headings that pass the length filter but are not requirements.
+_HEADING_LINE = re.compile(
+    r"^(job description|role\s*(&|and)\s*responsibilities|key responsibilities|responsibilities|"
+    r"requirements|qualifications|skills( required)?|nice to have|preferred( qualifications| skills)?|"
+    r"what you('|\u2019)ll (do|bring)|who you are|benefits|perks)\s*:?$",
+    re.I,
+)
 
 def extract_requirements(jd_text: str, max_reqs: int = config.MAX_JD_REQUIREMENTS) -> List[str]:
     """Pick requirement-like lines/sentences from a job description."""
@@ -104,7 +110,12 @@ def extract_requirements(jd_text: str, max_reqs: int = config.MAX_JD_REQUIREMENT
         parts = _SENTENCE_SPLIT.split(line) if len(line) > 220 else [line]
         for part in parts:
             part = part.strip(_BULLETS).strip()
-            if 20 <= len(part) <= 300 and len(part.split()) >= 3 and not _INTRO_LINE.match(part):
+            if (
+                20 <= len(part) <= 300
+                and len(part.split()) >= 3
+                and not _INTRO_LINE.match(part)
+                and not _HEADING_LINE.match(part)
+            ): 
                 candidates.append(part)
     seen, unique = set(), []
     for c in candidates:
