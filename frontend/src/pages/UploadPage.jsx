@@ -91,7 +91,7 @@ const UploadPage = ({ onUpload, isLoading }) => {
       </div>
 
       <p className='up-trust'>
-        🔒 Your resume is never stored or shared
+        🔒 Your resume is never stored. AI features send text to Google or Groq.
       </p>
     </div>
   )
